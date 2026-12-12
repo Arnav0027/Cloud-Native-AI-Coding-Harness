@@ -1,5 +1,5 @@
 """Coding agent. CLI: python agent.py <repo_path> "<task>"  (importable: run(repo, task, emit))"""
-import json, os, subprocess, sys, time
+import hashlib, json, os, subprocess, sys, time
 from openai import OpenAI, RateLimitError, InternalServerError
 
 MODEL = os.getenv("MODEL", "gemini-3.5-flash-lite")
@@ -61,12 +61,37 @@ def ask(messages):
             time.sleep(15 * (attempt + 1))
     raise RuntimeError("LLM still rate limited or unavailable. Check your quota.")
 
-def run(repo, task, emit):
-    """Run one agent. emit(kind, data) is called for every event. Returns the diff."""
-    emit("status", {"message": "starting sandbox"})
+DEP_FILES = ["requirements.txt", "pyproject.toml", "setup.py", "setup.cfg"]
+
+def ensure_image(repo, emit):
+    """One prebuilt image per repo dependency set. Built once, reused by every later run."""
+    h = hashlib.sha256()
+    for name in DEP_FILES:
+        path = os.path.join(repo, name)
+        if os.path.exists(path):
+            h.update(name.encode())
+            h.update(open(path, "rb").read())
+    tag = "harness-" + h.hexdigest()[:12]
+    if sh("docker", "image", "inspect", tag).returncode == 0:
+        return tag
+    emit("status", {"message": "building environment image (first time only)"})
     if sh("docker", "build", "-t", "harness", "-", stdin=DOCKERFILE).returncode:
         raise RuntimeError("Docker build failed. Is Docker running?")
-    box = sh("docker", "run", "-d", "--memory", "1g", "--cpus", "1", "harness", "sleep", "3600").stdout.strip()
+    dockerfile = (
+        "FROM harness\nWORKDIR /work\nCOPY . /work\n"
+        "RUN (pip install -q -r requirements.txt || true); (pip install -q -e . || true)\n"
+    )
+    r = sh("docker", "build", "-t", tag, "-f", "-", os.path.abspath(repo), stdin=dockerfile)
+    if r.returncode:
+        raise RuntimeError("Environment build failed:\n" + r.stderr[-1500:])
+    return tag
+
+def run(repo, task, emit):
+    """Run one agent. emit(kind, data) is called for every event. Returns the diff."""
+    t0 = time.perf_counter()
+    emit("status", {"message": "starting sandbox"})
+    image = ensure_image(repo, emit)
+    box = sh("docker", "run", "-d", "--memory", "1g", "--cpus", "1", image, "sleep", "3600").stdout.strip()
     try:
         sh("docker", "cp", os.path.abspath(repo) + "/.", f"{box}:/work")
         sh("docker", "network", "disconnect", "bridge", box)  # no internet for repo code
@@ -76,7 +101,7 @@ def run(repo, task, emit):
         if code:
             raise RuntimeError(out)
         base = out.strip().splitlines()[-1]
-        emit("status", {"message": "sandbox ready"})
+        emit("status", {"message": f"sandbox ready in {time.perf_counter() - t0:.2f}s"})
         messages = [
             {"role": "system", "content": "You are a coding agent. Explore, make a minimal fix, run the tests, then reply with a short summary."},
             {"role": "user", "content": task},
