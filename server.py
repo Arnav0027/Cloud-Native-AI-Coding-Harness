@@ -1,5 +1,5 @@
 """Run: uvicorn server:app --port 8000"""
-import json, sqlite3, threading, time
+import json, os, sqlite3, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,7 +8,7 @@ from pydantic import BaseModel
 import agent
 
 DB = "harness.db"
-pool = ThreadPoolExecutor(max_workers=2)  # free LLM quotas are small; raise later
+pool = ThreadPoolExecutor(max_workers=int(os.environ.get("HARNESS_WORKERS", "2")))
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
 
@@ -19,6 +19,7 @@ def db():
 
 with db() as c:
     c.executescript("""
+    PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY AUTOINCREMENT, repo TEXT, task TEXT,
         status TEXT, created REAL);
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER,
