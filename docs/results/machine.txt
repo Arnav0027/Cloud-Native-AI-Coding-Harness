@@ -1,0 +1,5 @@
+16
+               total        used        free      shared  buff/cache   available
+Mem:            15Gi       5.1Gi       891Mi       1.6Gi        10Gi         9Gi
+Swap:          4.0Gi       312Ki       4.0Gi
+Model name:                              Intel(R) Core(TM) Ultra 7 255H

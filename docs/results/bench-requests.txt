@@ -1,0 +1,21 @@
+Run 1
+  image check           0.09s
+  container start       0.30s
+  copy repo             0.14s
+  cut network           0.11s
+  git baseline          0.18s
+  READY IN              0.82s
+Run 2
+  image check           0.08s
+  container start       0.27s
+  copy repo             0.07s
+  cut network           0.10s
+  git baseline          0.16s
+  READY IN              0.67s
+Run 3
+  image check           0.07s
+  container start       0.28s
+  copy repo             0.08s
+  cut network           0.10s
+  git baseline          0.19s
+  READY IN              0.72s
