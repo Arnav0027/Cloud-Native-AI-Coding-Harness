@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Component, useEffect, useRef, useState } from "react";
 
 const API = "http://localhost:8000";
 
@@ -34,7 +34,7 @@ function Event({ ev }) {
   return null;
 }
 
-export default function App() {
+function Dashboard() {
   const [runs, setRuns] = useState([]);
   const [selected, setSelected] = useState(null);
   const [events, setEvents] = useState([]);
@@ -44,7 +44,7 @@ export default function App() {
   const bottom = useRef(null);
 
   const loadRuns = () =>
-    fetch(`${API}/runs`).then(r => r.json()).then(setRuns).catch(() => setErr("Cannot reach the server at " + API));
+    fetch(`${API}/runs`).then(r => r.json()).then(d => setRuns(Array.isArray(d) ? d : [])).catch(() => setErr("Cannot reach the server at " + API));
 
   useEffect(() => {
     loadRuns();
@@ -56,7 +56,13 @@ export default function App() {
     if (selected == null) return;
     setEvents([]);
     const es = new EventSource(`${API}/runs/${selected}/events`);
-    const add = e => setEvents(prev => [...prev, { id: e.lastEventId, kind: e.type, data: JSON.parse(e.data) }]);
+    let n = 0;
+    const add = e => {
+      try {
+        const data = JSON.parse(e.data);
+        setEvents(prev => [...prev, { id: e.lastEventId || "n" + n++, kind: e.type, data }]);
+      } catch { /* ignore a malformed event */ }
+    };
     ["status", "tool", "message", "diff", "error"].forEach(k => es.addEventListener(k, add));
     es.addEventListener("end", () => { es.close(); loadRuns(); });
     es.onerror = () => es.close();
@@ -112,4 +118,23 @@ export default function App() {
       </main>
     </div>
   );
+}
+
+class ErrorBoundary extends Component {
+  state = { error: null };
+  static getDerivedStateFromError(error) { return { error }; }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div style={{ padding: 24 }}>
+        <h3>The dashboard hit an error</h3>
+        <pre className="terminal">{String(this.state.error && this.state.error.stack || this.state.error)}</pre>
+        <button onClick={() => window.location.reload()}>Reload</button>
+      </div>
+    );
+  }
+}
+
+export default function App() {
+  return <ErrorBoundary><Dashboard /></ErrorBoundary>;
 }

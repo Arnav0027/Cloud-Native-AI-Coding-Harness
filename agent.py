@@ -4,10 +4,15 @@ from openai import OpenAI, RateLimitError, InternalServerError
 
 MODEL = os.getenv("MODEL", "gemini-3.5-flash-lite")
 client = OpenAI(
-    timeout=60,
+    timeout=float(os.getenv("LLM_TIMEOUT", "60")),
     api_key=os.environ.get("LLM_API_KEY", "missing"),
     base_url=os.getenv("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/"),
 )
+EXTRA = {}
+if os.getenv("REASONING_EFFORT"):
+    EXTRA["reasoning_effort"] = os.environ["REASONING_EFFORT"]
+if os.getenv("LLM_TEMPERATURE"):
+    EXTRA["temperature"] = float(os.environ["LLM_TEMPERATURE"])
 DOCKERFILE = """FROM python:3.12-slim
 RUN apt-get update && apt-get install -y git && pip install pytest
 ENV PYTHONDONTWRITEBYTECODE=1 PYTEST_ADDOPTS="-p no:cacheprovider"
@@ -86,7 +91,7 @@ def ask(messages):
         return fake_llm(messages)
     for attempt in range(5):
         try:
-            return client.chat.completions.create(model=MODEL, messages=messages, tools=TOOLS)
+            return client.chat.completions.create(model=MODEL, messages=messages, tools=TOOLS, **EXTRA)
         except (RateLimitError, InternalServerError):
             time.sleep(15 * (attempt + 1))
     raise RuntimeError("LLM still rate limited or unavailable. Check your quota.")
